@@ -6,6 +6,7 @@ import type { Wallet } from '../src/wallet';
 import { alice, bob, cfg, sandwich } from './fixtures';
 
 const u = (n: number) => BigInt(n) * 10_000_000n;
+
 const chain = {
   assetStats: async () => { throw new Error('unused'); },
   holders: async () => [],
@@ -21,12 +22,14 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+
 /** Routes fetch by URL: Horizon account load, the approval server, Horizon submit. */
-function stubNetwork(approval: unknown, submit: { ok: boolean; body: unknown } = { ok: true, body: { hash: 'f'.repeat(64) } }) {
+function stubNetwork(approval: unknown, submit: { ok: boolean; body: unknown } = { ok: true, body: { hash: 'f'.repeat(64) } }, health?: Promise<Response>) {
   const calls: string[] = [];
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     calls.push(`${init?.method ?? 'GET'} ${url}`);
-    const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+    if (url.endsWith('/health')) return health ?? json(404, {});
     if (url.endsWith(`/accounts/${alice.publicKey()}`)) return json(200, { sequence: '99' });
     if (url.endsWith('/tx-approve')) return json((approval as { status: string }).status === 'rejected' ? 400 : 200, approval);
     if (url.endsWith('/transactions')) return json(submit.ok ? 200 : 400, submit.body);
@@ -35,7 +38,7 @@ function stubNetwork(approval: unknown, submit: { ok: boolean; body: unknown } =
   return calls;
 }
 
-async function fill(amount = '25') {
+async function openTransfer() {
   window.location.hash = '#/transfer';
   const signed: string[] = [];
   const wallet: Wallet = {
@@ -49,7 +52,13 @@ async function fill(amount = '25') {
   };
   render(<App cfg={cfg} chain={chain} connectWallet={async () => wallet} />);
   fireEvent.click(screen.getAllByRole('button', { name: /Connect/ })[0]!);
-  fireEvent.change(await screen.findByLabelText('Receiver'), { target: { value: bob.publicKey() } });
+  await screen.findByLabelText('Receiver');
+  return signed;
+}
+
+async function fill(amount = '25') {
+  const signed = await openTransfer();
+  fireEvent.change(screen.getByLabelText('Receiver'), { target: { value: bob.publicKey() } });
   fireEvent.change(screen.getByLabelText(/Amount/), { target: { value: amount } });
   fireEvent.click(screen.getByRole('button', { name: 'Request approval' }));
   return signed;
@@ -107,5 +116,35 @@ describe('transfer', () => {
     fireEvent.change(screen.getByLabelText(/Amount/), { target: { value: '751' } });
     expect(screen.getByText(/up to your balance/)).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Request approval' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('wakes the approval server on mount and shows its status', async () => {
+    let resolveHealth: (res: Response) => void;
+    const health = new Promise<Response>((resolve) => {
+      resolveHealth = resolve;
+    });
+    const calls = stubNetwork(null, undefined, health);
+    await openTransfer();
+    // While /health is still pending, the status says the server is waking up.
+    expect(screen.getByText('waking up…')).toBeTruthy();
+    // Exactly one ping per page visit.
+    expect(calls.filter((c) => c.endsWith('/health'))).toHaveLength(1);
+    // Once the server answers, the status flips to ready.
+    resolveHealth!(json(200, { ok: true }));
+    expect(await screen.findByText('ready')).toBeTruthy();
+    expect(calls.filter((c) => c.endsWith('/health'))).toHaveLength(1);
+  });
+
+  it('shows unreachable when the approval server cannot be reached', async () => {
+    let rejectHealth: (err: Error) => void;
+    const health = new Promise<Response>((_resolve, reject) => {
+      rejectHealth = reject;
+    });
+    const calls = stubNetwork(null, undefined, health);
+    await openTransfer();
+    expect(screen.getByText('waking up…')).toBeTruthy();
+    rejectHealth!(new Error('offline'));
+    expect(await screen.findByText('unreachable')).toBeTruthy();
+    expect(calls.filter((c) => c.endsWith('/health'))).toHaveLength(1);
   });
 });
