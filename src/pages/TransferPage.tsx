@@ -7,6 +7,7 @@ import { buildPayment, checkRevision, requestApproval, signAndSubmit, type Inten
 import { ConnectPrompt } from './ConnectPrompt';
 import { OnboardForm } from '../components/OnboardForm';
 import { CopyId } from '../components/CopyId';
+import { RawTxDetails } from '../components/RawTxDetails';
 import { StateBadge } from '../components/StateBadge';
 
 type Stage =
@@ -119,6 +120,7 @@ export function TransferPage() {
               <button className="primary" onClick={() => void send(stage.tx)}>
                 Sign and submit
               </button>
+              <RawTxDetails tx={stage.tx} network={cfg.network} />
             </div>
           )}
           {stage.kind === 'signing' && <div className="note-box">Waiting for your wallet, then the network…</div>}
