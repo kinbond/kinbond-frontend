@@ -49,7 +49,10 @@ async function fill(amount = '25') {
   };
   render(<App cfg={cfg} chain={chain} connectWallet={async () => wallet} />);
   fireEvent.click(screen.getAllByRole('button', { name: /Connect/ })[0]!);
-  fireEvent.change(await screen.findByLabelText('Receiver'), { target: { value: bob.publicKey() } });
+  // Until the balance loads the page treats it as 0 and keeps the button disabled, so a
+  // click before then does nothing. Under load that made this flaky.
+  await screen.findByText(/You hold/);
+  fireEvent.change(screen.getByLabelText('Receiver'), { target: { value: bob.publicKey() } });
   fireEvent.change(screen.getByLabelText(/Amount/), { target: { value: amount } });
   fireEvent.click(screen.getByRole('button', { name: 'Request approval' }));
   return signed;
@@ -103,7 +106,8 @@ describe('transfer', () => {
     window.location.hash = '#/transfer';
     render(<App cfg={cfg} chain={chain} connectWallet={async () => ({ name: 'w', address: alice.publicKey(), networkPassphrase: cfg.networkPassphrase, signTransaction: async (x) => x })} />);
     fireEvent.click(screen.getAllByRole('button', { name: /Connect/ })[0]!);
-    fireEvent.change(await screen.findByLabelText('Receiver'), { target: { value: bob.publicKey() } });
+    await screen.findByText(/You hold/);
+    fireEvent.change(screen.getByLabelText('Receiver'), { target: { value: bob.publicKey() } });
     fireEvent.change(screen.getByLabelText(/Amount/), { target: { value: '751' } });
     expect(screen.getByText(/up to your balance/)).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Request approval' }) as HTMLButtonElement).disabled).toBe(true);
