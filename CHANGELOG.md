@@ -5,12 +5,19 @@ the interface may still change.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-13
+
 ### Added
 - SEP-10 sign-in before onboarding. The portal reads `WEB_AUTH_ENDPOINT` and
   `SIGNING_KEY` from the server's `stellar.toml` and checks the challenge
   before the wallet signs: right signing key, sequence 0, this account, this
   domain. A forged challenge or an endpoint on another origin is never
   signed.
+
+### Changed
+- The portal uses the hosted approval server
+  (https://kinbond-backend.onrender.com) instead of a local one, and the
+  Transfer page explains that the free server can take a minute to wake.
 
 ## [0.1.0] - 2026-11-29
 
